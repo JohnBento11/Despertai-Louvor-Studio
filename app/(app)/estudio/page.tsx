@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import EmBreve from "@/components/EmBreve";
+import Separador from "@/components/Separador";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type T = { id: string; nome: string; buf: AudioBuffer | null; vol: number; mute: boolean; solo: boolean };
@@ -179,9 +180,22 @@ function Mesa() {
   );
 }
 
+function Abas() {
+  const [aba, setAba] = useState<"gravar" | "separar">("gravar");
+  const b = (a: "gravar" | "separar", t: string) => (
+    <button onClick={() => setAba(a)} className={`flex-1 rounded-xl py-2.5 text-sm font-semibold ${aba === a ? "bg-laranja-500 text-white" : "bg-bege-100"}`}>{t}</button>
+  );
+  return (
+    <>
+      <div className="flex gap-2 px-5 pt-[calc(env(safe-area-inset-top)+1rem)]">{b("gravar", "Gravar vozes")}{b("separar", "Separar música (IA)")}</div>
+      {aba === "gravar" ? <Mesa /> : <section className="p-5"><h1 className="mb-3 text-2xl font-bold">Separar música</h1><Separador /></section>}
+    </>
+  );
+}
+
 export default function Estudio() {
   const { perfil } = useAuth();
   if (!(perfil?.papel === "lider" || perfil?.estudio_autorizado))
     return <EmBreve titulo="Estúdio" fase="Acesso restrito" texto="O Estúdio é exclusivo do líder e de usuários autorizados por ele." />;
-  return <Mesa />;
+  return <Abas />;
 }
