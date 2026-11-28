@@ -28,7 +28,7 @@ function Player({ linha }: { linha: any }) {
       if (a) { a.volume = Math.min(1, e.vol); a.muted = solo ? !e.solo : e.mute; }
     });
   }, [est, urls]); // eslint-disable-line react-hooks/exhaustive-deps
-  const set = (n: string, p: object) => setEst((s) => ({ ...s, [n]: { vol: 1, mute: false, solo: false, ...s[n], ...p } }));
+  const set = (n: string, p: object) => setEst((s) => ({ ...s, [n]: { ...(s[n] ?? { vol: 1, mute: false, solo: false }), ...p } }));
   const todos = () => Object.values(refs.current).filter(Boolean) as HTMLAudioElement[];
   const tocar = () => { const t = todos(); const t0 = t[0]?.currentTime ?? 0; t.forEach((a) => { a.currentTime = t0; }); t.forEach((a) => a.play()); };
 
