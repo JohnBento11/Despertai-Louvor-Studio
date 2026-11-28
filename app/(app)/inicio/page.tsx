@@ -18,6 +18,8 @@ export default function Inicio() {
   const [culto, setCulto] = useState<Culto | null>(null);
   const [escala, setEscala] = useState<Escala | null>(null);
   const [avisos, setAvisos] = useState<Aviso[]>([]);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [reps, setReps] = useState<any[]>([]);
 
   const carregar = useCallback(async () => {
     const hoje = new Date().toISOString().slice(0, 10);
@@ -27,6 +29,7 @@ export default function Inicio() {
       const { data: e } = await supabase.from("escalas").select("*").eq("culto_id", c.id).eq("user_id", user.id).maybeSingle();
       setEscala(e as Escala | null);
     } else setEscala(null);
+    if (c) { const { data: r } = await supabase.from("repertorio").select("id,musicas(nome,tom)").eq("culto_id", c.id).order("ordem"); setReps(r ?? []); } else setReps([]);
     const { data: a } = await supabase.from("avisos").select("*").order("criado_em", { ascending: false }).limit(3);
     setAvisos((a ?? []) as Aviso[]);
   }, [user]);
@@ -87,6 +90,11 @@ export default function Inicio() {
               ))}
             </ul>
           ) : <p className="mt-1 text-grafite-500">Sem avisos por enquanto.</p>}
+        </motion.section>
+
+        <motion.section {...entrada(3)} className="rounded-3xl border border-bege-200 p-5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-laranja-700">Músicas da semana</p>
+          {reps.length ? <ol className="mt-2 list-decimal space-y-1 pl-5">{reps.map((r) => <li key={r.id}><b>{r.musicas?.nome}</b> <span className="text-grafite-500">{r.musicas?.tom}</span></li>)}</ol> : <p className="mt-1 text-grafite-500">Repertório ainda não definido.</p>}
         </motion.section>
 
         {perfil?.papel === "lider" && <PainelLider aoSalvar={carregar} />}
