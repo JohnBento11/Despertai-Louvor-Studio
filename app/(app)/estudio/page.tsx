@@ -187,8 +187,8 @@ function Abas() {
   );
   return (
     <>
-      <div className="flex gap-2 px-5 pt-[calc(env(safe-area-inset-top)+1rem)]">{b("gravar", "Gravar vozes")}{b("separar", "Separar música (IA)")}</div>
-      {aba === "gravar" ? <Mesa /> : <section className="p-5"><h1 className="mb-3 text-2xl font-bold">Separar música</h1><Separador /></section>}
+      <div className="flex gap-2 px-5 pt-[calc(env(safe-area-inset-top)+1rem)]">{b("gravar", "Gravar vozes")}{b("separar", "Faixas separadas")}</div>
+      {aba === "gravar" ? <Mesa /> : <section className="p-5"><h1 className="mb-3 text-2xl font-bold">Faixas separadas</h1><Separador /></section>}
     </>
   );
 }

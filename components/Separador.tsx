@@ -59,106 +59,66 @@ function Player({ linha }: { linha: any }) {
   );
 }
 
-const ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-const LAME = "https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js";
-const tick = () => new Promise((ok) => setTimeout(ok));
-
-async function carregarLame(): Promise<any> {
-  const w = window as any;
-  if (w.lamejs) return w.lamejs;
-  await new Promise<void>((ok, erro) => {
-    const s = document.createElement("script"); s.src = LAME; s.onload = () => ok(); s.onerror = () => erro(new Error("Não foi possível carregar o conversor de MP3"));
-    document.head.appendChild(s);
-  });
-  return w.lamejs;
-}
-async function paraMp3(lame: any, l: Float32Array, r: Float32Array) {
-  const enc = new lame.Mp3Encoder(2, 44100, 128), conv = (f: Float32Array) => { const o = new Int16Array(f.length); for (let i = 0; i < f.length; i++) o[i] = Math.round(Math.max(-1, Math.min(1, f[i])) * 32767); return o; };
-  const L = conv(l), R = conv(r), partes: any[] = [], passo = 1152 * 40;
-  for (let i = 0; i < L.length; i += passo) { const b = enc.encodeBuffer(L.subarray(i, i + passo), R.subarray(i, i + passo)); if (b.length) partes.push(b); await tick(); }
-  partes.push(enc.flush());
-  return new Blob(partes, { type: "audio/mpeg" });
-}
-
 export default function Separador() {
   const { user } = useAuth();
   const [lista, setLista] = useState<any[]>([]);
   const [aberta, setAberta] = useState<string | null>(null);
+  const [nome, setNome] = useState("");
+  const [arquivos, setArquivos] = useState<File[]>([]);
+  const [enviando, setEnviando] = useState(false);
   const [msg, setMsg] = useState("");
-  const [etapa, setEtapa] = useState("");
-  const [pct, setPct] = useState(0);
-  const ocupado = !!etapa;
-  const proc = useRef<any>(null);
 
   const carregar = useCallback(async () => {
-    const { data } = await supabase.from("separacoes").select("*").order("criado_em", { ascending: false }).limit(10);
+    const { data } = await supabase.from("separacoes").select("*").order("criado_em", { ascending: false }).limit(20);
     setLista(data ?? []);
   }, []);
   useEffect(() => { carregar(); }, [carregar]);
 
-  async function separar(f: File) {
-    if (!user) return;
-    setMsg("");
+  async function enviar() {
+    if (!user || !nome || !arquivos.length) return;
+    setEnviando(true); setMsg("");
     try {
-      setEtapa("Preparando"); setPct(0);
-      const ort: any = await import(/* webpackIgnore: true */ ORT + "ort.webgpu.min.mjs");
-      ort.env.wasm.wasmPaths = ORT;
-      ort.env.wasm.numThreads = window.crossOriginIsolated ? navigator.hardwareConcurrency || 4 : 1;
-      if (!proc.current) {
-        const { DemucsProcessor, CONSTANTS } = await import("demucs-web");
-        const p = new DemucsProcessor({
-          ort,
-          sessionOptions: { enableCpuMemArena: false, enableMemPattern: false },
-          onDownloadProgress: (a: number, b: number) => { setEtapa("Baixando o modelo de IA (só na primeira vez)"); setPct(a / b); },
-          onProgress: (i: { progress: number }) => { setEtapa("Separando com IA"); setPct(i.progress); }
-        });
-        setEtapa("Baixando o modelo de IA (só na primeira vez)");
-        await p.loadModel(CONSTANTS.DEFAULT_MODEL_URL);
-        proc.current = p;
+      const pasta = `${user.id}/${Date.now()}`, stems: Record<string, string> = {};
+      for (const f of arquivos) {
+        const rotulo = f.name.replace(/\.[^.]+$/, ""), ext = (f.name.match(/\.[^.]+$/)?.[0] ?? ".mp3").toLowerCase();
+        const caminho = `${pasta}/${rotulo.replace(/[^\w-]/g, "_")}${ext}`;
+        const up = await supabase.storage.from("separacoes").upload(caminho, f, { contentType: f.type || "audio/mpeg" });
+        if (up.error) throw new Error(up.error.message + " (limite: 50 MB por arquivo)");
+        stems[rotulo] = caminho;
       }
-      setEtapa("Lendo a música"); setPct(0);
-      const ac = new AudioContext({ sampleRate: 44100 });
-      const buf = await ac.decodeAudioData(await f.arrayBuffer());
-      const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
-      setEtapa("Separando com IA");
-      const res = await proc.current.separate(l, r);
-      const lame = await carregarLame(), pasta = `${user.id}/${Date.now()}`, stems: Record<string, string> = {};
-      const nomes = Object.keys(res).filter((k) => res[k]?.left);
-      for (let i = 0; i < nomes.length; i++) {
-        const n = nomes[i];
-        setEtapa(`Convertendo e salvando: ${NOMES[n] ?? n}`); setPct(i / nomes.length);
-        const mp3 = await paraMp3(lame, res[n].left, res[n].right);
-        const up = await supabase.storage.from("separacoes").upload(`${pasta}/${n}.mp3`, mp3, { contentType: "audio/mpeg" });
-        if (up.error) throw new Error(up.error.message);
-        stems[n] = `${pasta}/${n}.mp3`;
-      }
-      const ins = await supabase.from("separacoes").insert({ nome: f.name, stems, autor: user.id, status: "concluido" });
+      const ins = await supabase.from("separacoes").insert({ nome, stems, autor: user.id, status: "concluido" });
       if (ins.error) throw new Error(ins.error.message);
-      setMsg("Pronto! Toque na música abaixo para ouvir as faixas."); carregar();
-    } catch (e: any) {
-      setMsg("Erro: " + (e?.message ?? e) + ". Se estiver no celular, tente num notebook ou computador.");
-    } finally { setEtapa(""); setPct(0); }
+      setNome(""); setArquivos([]); setMsg("Faixas salvas! Toque na música abaixo para ouvir."); carregar();
+    } catch (e: any) { setMsg("Erro: " + (e?.message ?? e)); } finally { setEnviando(false); }
   }
   async function apagar(l: any) {
-    if (!confirm("Apagar esta separação?")) return;
+    if (!confirm("Apagar esta música e suas faixas?")) return;
     await supabase.storage.from("separacoes").remove(Object.values(l.stems ?? {}) as string[]);
     await supabase.from("separacoes").delete().eq("id", l.id); setAberta(null); carregar();
   }
+  const campo = "w-full rounded-2xl border border-bege-200 bg-white px-4 py-3 text-base outline-none focus:border-laranja-500";
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-grafite-500">100% gratuito: a IA roda no seu próprio aparelho (nada é enviado a serviços pagos). Separa em <b>voz, bateria, baixo e outros</b>. Funciona melhor em notebook/computador. Mantenha a tela ligada até terminar.</p>
-      <label className={`block cursor-pointer rounded-2xl bg-laranja-500 py-4 text-center font-semibold text-white ${ocupado ? "opacity-50" : ""}`}>
-        {ocupado ? "Processando…" : "+ Escolher música para separar"}
-        <input type="file" accept="audio/*" className="hidden" disabled={ocupado} onChange={(e) => e.target.files?.[0] && separar(e.target.files[0])} />
-      </label>
-      {ocupado && (
-        <div className="rounded-2xl bg-bege-100 p-4">
-          <p className="text-sm font-semibold">{etapa}</p>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-white"><div className="h-full rounded-full bg-laranja-500 transition-all" style={{ width: `${Math.round(pct * 100)}%` }} /></div>
-        </div>
-      )}
-      {msg && <p className="rounded-2xl bg-laranja-50 p-3 text-sm text-laranja-700">{msg}</p>}
+      <details className="rounded-2xl bg-bege-100 p-4 text-sm text-grafite-700">
+        <summary className="cursor-pointer font-semibold">Como separar uma música de graça (no computador)</summary>
+        <ol className="mt-2 list-decimal space-y-1 pl-5">
+          <li>Baixe o <b>Ultimate Vocal Remover (UVR5)</b>, programa gratuito e de código aberto.</li>
+          <li>Abra a música e escolha um modelo <b>Demucs</b> (ele separa voz, bateria, baixo, guitarra, piano e outros). Para separar voz principal e backing, rode a faixa de voz num modelo <b>Karaoke</b>.</li>
+          <li>Salve as faixas e envie aqui. Dê a cada arquivo o nome que quer ver (ex.: Voz, Bateria, Baixo).</li>
+        </ol>
+      </details>
+      <div className="space-y-3 rounded-3xl border border-bege-200 p-4">
+        <h2 className="font-semibold">Enviar faixas já separadas</h2>
+        <input className={campo} placeholder="Nome da música *" value={nome} onChange={(e) => setNome(e.target.value)} />
+        <label className="block cursor-pointer rounded-2xl bg-bege-100 py-3 text-center font-semibold">
+          {arquivos.length ? `${arquivos.length} arquivo(s) escolhido(s)` : "Escolher as faixas (MP3, WAV...)"}
+          <input type="file" accept="audio/*" multiple className="hidden" onChange={(e) => setArquivos(Array.from(e.target.files ?? []))} />
+        </label>
+        {!!arquivos.length && <ul className="text-sm text-grafite-500">{arquivos.map((f) => <li key={f.name}>• {f.name}</li>)}</ul>}
+        <button disabled={enviando || !nome || !arquivos.length} onClick={enviar} className="w-full rounded-2xl bg-laranja-500 py-3.5 font-semibold text-white disabled:opacity-50">{enviando ? "Enviando…" : "Salvar faixas"}</button>
+        {msg && <p className="text-sm text-laranja-700">{msg}</p>}
+      </div>
       <ul className="space-y-3">
         {lista.map((l) => (
           <li key={l.id} className="rounded-3xl border border-bege-200">
@@ -166,7 +126,7 @@ export default function Separador() {
               <b className="block truncate">{l.nome}</b>
               <span className="text-sm text-grafite-500">{Object.keys(l.stems ?? {}).length} faixas · toque para ouvir</span>
             </button>
-            {aberta === l.id && (<><Player linha={l} /><div className="px-4 pb-4"><button onClick={() => apagar(l)} className={`${btn} w-full bg-bege-100`}>Apagar separação</button></div></>)}
+            {aberta === l.id && (<><Player linha={l} /><div className="px-4 pb-4"><button onClick={() => apagar(l)} className={`${btn} w-full bg-bege-100`}>Apagar</button></div></>)}
           </li>
         ))}
       </ul>
